@@ -809,13 +809,21 @@ data_tpcds() (
         exit 1
     fi
     mkdir -p "${DATA_DIR}"
-    staging_dir=$(mktemp -d "${TPCDS_DIR}.tmp.XXXXXX")
-    trap 'rm -rf -- "$staging_dir"' EXIT
+    staging_root=$(mktemp -d "${TPCDS_DIR}.tmp.XXXXXX")
+    trap 'rm -rf -- "$staging_root"' EXIT
+    staging_dir="${staging_root}/${TPCDS_DATASET}"
+    mkdir "${staging_dir}"
     echo "Creating TPC-DS parquet data in ${TPCDS_DIR} using tpcgen-cli..."
-    # Publish the cache only after all tables have been generated.
     tpcgen-cli tpcds parquet -s 1 --compression='ZSTD(1)' --output-dir "${staging_dir}"
     touch "${staging_dir}/.complete"
-    mv "${staging_dir}" "${TPCDS_DIR}"
+    # Move into the parent using the final basename, so mv cannot nest a
+    # competing stage inside an already-published cache.
+    if ! publish_error=$(mv "${staging_dir}" "${DATA_DIR}" 2>&1); then
+        if [ ! -f "${TPCDS_DIR}/.complete" ]; then
+            printf '%s\n' "$publish_error" >&2
+            exit 1
+        fi
+    fi
     echo "Done."
 )
 
