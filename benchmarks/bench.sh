@@ -27,6 +27,7 @@ COMMAND=
 BENCHMARK=all
 DATAFUSION_DIR=${DATAFUSION_DIR:-$SCRIPT_DIR/..}
 DATA_DIR=${DATA_DIR:-$SCRIPT_DIR/data}
+TPCDS_DATASET=tpcds_sf1_tpcgen
 CARGO_COMMAND=${CARGO_COMMAND:-"cargo run --release"}
 SQL_CARGO_COMMAND=${SQL_CARGO_COMMAND:-"cargo bench --bench sql"}
 SIMULATE_LATENCY=${SIMULATE_LATENCY:-false}
@@ -792,24 +793,31 @@ data_tpch() {
 }
 
 # Generates TPC-DS SF1 data, one parquet file per table
-data_tpcds() {
-    TPCDS_DIR="${DATA_DIR}/tpcds_sf1"
-
-    # Check if `web_site.parquet` exists in the TPCDS data directory to verify data presence
+data_tpcds() (
+    TPCDS_DIR="${DATA_DIR}/${TPCDS_DATASET}"
     echo "Checking TPC-DS data directory: ${TPCDS_DIR}"
-    if [ ! -f "${TPCDS_DIR}/web_site.parquet" ]; then
-        if ! command -v tpcgen-cli &> /dev/null
-        then
-            echo "tpcgen-cli could not be found, please install it via 'cargo install tpcgen-cli --version ^4 --locked'"
-            exit 1
-        fi
-        mkdir -p "${TPCDS_DIR}"
-        echo "Creating TPC-DS parquet data in ${TPCDS_DIR} using tpcgen-cli..."
-        # Omitting --parts writes <table>.parquet directly under the output directory
-        tpcgen-cli tpcds parquet -s 1 --compression='ZSTD(1)' --output-dir "${TPCDS_DIR}"
+    if [ -f "${TPCDS_DIR}/.complete" ]; then
+        echo "Done."
+        return
     fi
+    if [ -e "${TPCDS_DIR}" ]; then
+        echo "Incomplete TPC-DS data at ${TPCDS_DIR}; move it aside and run this command again." >&2
+        exit 1
+    fi
+    if ! command -v tpcgen-cli &> /dev/null; then
+        echo "tpcgen-cli could not be found, please install it via 'cargo install tpcgen-cli --version ^4 --locked'" >&2
+        exit 1
+    fi
+    mkdir -p "${DATA_DIR}"
+    staging_dir=$(mktemp -d "${TPCDS_DIR}.tmp.XXXXXX")
+    trap 'rm -rf -- "$staging_dir"' EXIT
+    echo "Creating TPC-DS parquet data in ${TPCDS_DIR} using tpcgen-cli..."
+    # Publish the cache only after all tables have been generated.
+    tpcgen-cli tpcds parquet -s 1 --compression='ZSTD(1)' --output-dir "${staging_dir}"
+    touch "${staging_dir}/.complete"
+    mv "${staging_dir}" "${TPCDS_DIR}"
     echo "Done."
-}
+)
 
 # Path of the results JSON the Criterion SQL harness ($SQL_CARGO_COMMAND)
 # writes, passed to it as BENCH_RESULTS_FILE. It has the same format as the
@@ -1054,10 +1062,9 @@ run_tpch_mem() {
 
 # Runs the tpcds benchmark
 run_tpcds() {
-    TPCDS_DIR="${DATA_DIR}/tpcds_sf1"
+    TPCDS_DIR="${DATA_DIR}/${TPCDS_DATASET}"
 
-    # Check if TPCDS data directory and representative file exists
-    if [ ! -f "${TPCDS_DIR}/web_site.parquet" ]; then
+    if [ ! -f "${TPCDS_DIR}/.complete" ]; then
         echo "" >&2
         echo "Please prepare TPC-DS data first by following instructions:" >&2
         echo "  ./bench.sh data tpcds" >&2
@@ -1065,7 +1072,7 @@ run_tpcds() {
         exit 1
     fi
 
-    RESULTS_FILE="${RESULTS_DIR}/tpcds_sf1.json"
+    RESULTS_FILE="${RESULTS_DIR}/${TPCDS_DATASET}.json"
     echo "RESULTS_FILE: ${RESULTS_FILE}"
     echo "Running tpcds benchmark..."
 
