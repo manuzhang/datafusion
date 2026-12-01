@@ -138,7 +138,8 @@ For TPC-H
 ./benchmarks/compare_tpch.sh main mybranch
 ```
 
-For TPC-DS, first generate the data with `./benchmarks/bench.sh data tpcds`
+For TPC-DS, first generate the data with `./benchmarks/bench.sh data tpcds`.
+Use branches that share the same TPC-DS dataset layout for this comparison.
 
 ```shell
 ./benchmarks/compare_tpcds.sh main mybranch
@@ -748,6 +749,11 @@ Generate the SF1 parquet data with [`tpcgen-cli`](https://github.com/datafusion-
 ```shell
 ./benchmarks/bench.sh data tpcds
 ```
+
+Generated data is stored in `tpcds_sf1_tpcgen/` under `DATA_DIR` (default:
+`benchmarks/data/`). The legacy archive cache in `tpcds_sf1/` is left untouched.
+Generated-data runs write `tpcds_sf1_tpcgen.json` rather than `tpcds_sf1.json`,
+so the comparison script does not pair results from the two datasets.
 
 Then run the benchmark with the following command:
 
